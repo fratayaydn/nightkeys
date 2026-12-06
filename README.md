@@ -24,6 +24,8 @@ in **System Settings > Keyboard**.
 
 - A MacBook with a backlit built-in keyboard and Apple silicon
 - macOS 13 Ventura or later
+- No other app holding the built-in keyboard, such as Karabiner-Elements with **Modify events** on for it. NightKeys
+  can't see key presses then, and its window shows **Keyboard In Use**.
 
 Tested on a 14-inch MacBook Pro (Apple silicon) with macOS 26.7.1 Tahoe.
 
@@ -98,8 +100,8 @@ If you allow or remove it while the window is open, click **Check Again**.
 ## How it works
 
 - `NightKeys.app/Contents/MacOS/nightkeysd` is a small background agent, registered as a login item through
-  `SMAppService`. It listens to the built-in keyboard only (`IOHIDManager` matching `Built-In`), so trackpad
-  events never reach it.
+  `SMAppService`. It listens to the built-in keyboard only (`IOHIDManager` matching `Built-In` through
+  `IOPropertyMatch`), so trackpad events and other keyboards never reach it.
 - It takes over the backlight through the private `CoreBrightness` framework: it suspends the system's idle
   dimming, turns the light on at your brightness when you type and off after the timeout. When it stops, it
   gives control back to macOS.
