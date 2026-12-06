@@ -94,6 +94,7 @@ let statusChangedNotification = Notification.Name("io.github.fratayaydn.nightkey
 let verifyPermissionNotification = Notification.Name("io.github.fratayaydn.nightkeys.VerifyPermission")
 let thresholdKey = "AmbientThresholdLux"
 let permissionKey = "StatusInputMonitoringGranted"
+let keyboardInUseKey = "StatusKeyboardInUse"
 let defaultThresholdLux = 3.0
 let minimumThresholdLux = 0.3
 let registeredBuildKey = "RegisteredBuildID"
@@ -143,6 +144,7 @@ final class Model: ObservableObject {
     @Published var ambientLux = -1.0
     @Published var agentStatus = SMAppService.Status.notRegistered
     @Published var permissionGranted: Bool?
+    @Published var keyboardInUse = false
     @Published var errorMessage: String?
 
     @Published var automaticUpdates = true
@@ -202,6 +204,7 @@ final class Model: ObservableObject {
         if !reregistering { agentStatus = agent.status }
         defaults.synchronize()
         permissionGranted = defaults.object(forKey: permissionKey) as? Bool
+        keyboardInUse = defaults.bool(forKey: keyboardInUseKey)
         brightness = readLevel(from: defaults)
     }
 
@@ -502,6 +505,9 @@ struct ContentView: View {
                       secondaryAction: ("Check Again", { model.checkPermissionAgain() }))
         case .enabled where model.permissionGranted == nil:
             StatusRow(symbol: "clock.fill", color: .secondary, title: "Starting\u{2026}", detail: "NightKeys is starting in the background.")
+        case .enabled where model.keyboardInUse:
+            StatusRow(symbol: "exclamationmark.triangle.fill", color: .yellow, title: "Keyboard In Use",
+                      detail: "Another app is using the built-in keyboard, so NightKeys cannot see key presses. If you use Karabiner-Elements, turn off Modify events for the built-in keyboard in its Devices settings. NightKeys tries again about once a minute.")
         case .enabled:
             StatusRow(symbol: "checkmark.circle.fill", color: .green, title: "NightKeys Is On",
                       detail: model.idleDimTime > 0

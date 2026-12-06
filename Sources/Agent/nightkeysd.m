@@ -44,6 +44,7 @@ extern char **environ;
 // Status keys (written by the agent, shown by the app).
 #define KEY_STATUS_PERMISSION CFSTR("StatusInputMonitoringGranted")
 #define KEY_STATUS_KEYBOARD   CFSTR("StatusKeyboardFound")
+#define KEY_STATUS_KEYBOARD_IN_USE CFSTR("StatusKeyboardInUse")
 #define KEY_STATUS_LEVEL      CFSTR("StatusUserBrightness")  // read-only legacy value for migration
 
 @interface NSObject (KeyboardBrightnessClient)
@@ -692,7 +693,13 @@ static void start(void) {
 #endif
     IOHIDManagerScheduleWithRunLoop(hid, CFRunLoopGetMain(), kCFRunLoopDefaultMode);
     IOReturn r = IOHIDManagerOpen(hid, kIOHIDOptionsTypeNone);
-    if (r != kIOReturnSuccess) { DIAG(@"could not open keyboard (0x%x)", r); exit(1); }
+    if (r != kIOReturnSuccess) {
+        CFPreferencesSetAppValue(KEY_STATUS_KEYBOARD_IN_USE, kCFBooleanTrue, PREFS_DOMAIN);
+        publishStatus(YES, YES);
+        DIAG(@"could not open keyboard (0x%x)", r);
+        sleep(60);  // the keyboard may become available; avoid a fast launchd restart loop
+        exit(1);
+    }
 
     gDisplayAsleep = displayIsAsleep();
     gScreenLocked = screenIsLocked();
@@ -704,6 +711,7 @@ static void start(void) {
                                     SETTINGS_CHANGED_NOTIFICATION, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
     CFNotificationCenterAddObserver(CFNotificationCenterGetDistributedCenter(), NULL, verifyRequested,
                                     VERIFY_NOTIFICATION, NULL, CFNotificationSuspensionBehaviorDeliverImmediately);
+    CFPreferencesSetAppValue(KEY_STATUS_KEYBOARD_IN_USE, kCFBooleanFalse, PREFS_DOMAIN);
     publishStatus(YES, YES);
 
     // Suspend the system's "turn off after x sec" timer; we are in control.
