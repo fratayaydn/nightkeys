@@ -683,7 +683,7 @@ static void start(void) {
     IOHIDManagerSetDeviceMatching(hid, (__bridge CFDictionaryRef)@{
         @kIOHIDDeviceUsagePageKey: @(kHIDPage_GenericDesktop),
         @kIOHIDDeviceUsageKey: @(kHIDUsage_GD_Keyboard),
-        @kIOHIDBuiltInKey: @YES,
+        @kIOPropertyMatchKey: @{ @kIOHIDBuiltInKey: @YES },
     });
     IOHIDManagerRegisterInputValueCallback(hid, hidCallback, NULL);
 #ifdef NIGHTKEYS_DIAGNOSTIC_LOG
