@@ -81,6 +81,8 @@ static float gPreferencesLevel = 0.5;  // last Level read or written, separate f
 static BOOL gLit = NO;              // is the light currently on
 static BOOL gSession = NO;          // is a typing session active (< gTimeout since last key)
 static BOOL gDisplayAsleep, gScreenLocked;
+static BOOL gDisplayAsleepPolled;   // gDisplayAsleep came from a live read, not from a sleep notification
+static BOOL isDisplayAsleep(void);
 static CFAbsoluteTime gLastKey;
 static CFAbsoluteTime gLuxCheckedAt;  // when the light sensor was last read for the current session
 static float gSetLevel = -1;        // brightness we set last, to recognize our own change notifications
@@ -257,7 +259,7 @@ static void refreshKeyboard(void) {
 
 static BOOL writeBrightness(float level, int fade, BOOL commit) {
     for (int attempt = 0; attempt < 2; attempt++) {
-        if (level > 0 && gDisplayAsleep) return NO;
+        if (level > 0 && isDisplayAsleep()) return NO;
         gSetLevel = level;
         gSetAt = CFAbsoluteTimeGetCurrent();
         BOOL result = [gClient setBrightness:level fadeSpeed:fade commit:commit forKeyboard:gKbd];
@@ -310,7 +312,7 @@ static void armTimer(double seconds) {
 }
 
 static void startManualSession(float level, CFAbsoluteTime now) {
-    if (gDisplayAsleep) { endSession(); return; }
+    if (isDisplayAsleep()) { endSession(); return; }
     gLastKey = gLuxCheckedAt = now;
     gSession = YES;
     gLit = level > 0;
@@ -349,6 +351,14 @@ static BOOL displayIsAsleep(void) {
     return asleep;
 }
 
+static BOOL isDisplayAsleep(void) {
+    if (!gDisplayAsleep) return NO;
+    if (!gDisplayAsleepPolled) return YES;
+    gDisplayAsleep = gDisplayAsleepPolled = displayIsAsleep();
+    if (!gDisplayAsleep) DIAG(@"stale display asleep flag cleared");
+    return gDisplayAsleep;
+}
+
 static BOOL screenIsLocked(void) {
     NSDictionary *session = CFBridgingRelease(CGSessionCopyCurrentDictionary());
     return [session[@"CGSSessionScreenIsLocked"] boolValue];
@@ -379,7 +389,7 @@ static void recheckAmbient(void) {
 }
 
 static void keyActivity(void) {
-    if (gDisplayAsleep) return;
+    if (isDisplayAsleep()) return;
     // Per-key work while awake: one timestamp and one comparison. The light sensor is read when a typing session
     // starts and at most every kLuxRecheckSeconds while it lasts, only on a key press: never on a timer.
     gLastKey = CFAbsoluteTimeGetCurrent();
@@ -410,7 +420,9 @@ static void systemSettingChanged(NSString *key, id value) {
         CFAbsoluteTime now = CFAbsoluteTimeGetCurrent();
         BOOL ours = fabsf(level - gSetLevel) < 0.0001f
             && now - gSetAt <= (kFadeOutMs + 200) / 1000.0;
-        BOOL displayAsleep = gDisplayAsleep = displayIsAsleep(), screenLocked = gScreenLocked = screenIsLocked();
+        BOOL displayAsleep = displayIsAsleep(), screenLocked = gScreenLocked = screenIsLocked();
+        if (!displayAsleep) gDisplayAsleep = gDisplayAsleepPolled = NO;
+        else if (!gDisplayAsleep) gDisplayAsleep = gDisplayAsleepPolled = YES;
         if (ours) {
             if (!displayAsleep) return;
             if (level == 0) { endSession(); return; }
@@ -499,7 +511,7 @@ static void screenLockChanged(CFNotificationCenterRef center, void *observer, CF
 static void registerDisplayWakeNotification(NSNotificationCenter *center) {
     [center addObserverForName:NSWorkspaceScreensDidWakeNotification object:nil queue:NSOperationQueue.mainQueue
                    usingBlock:^(NSNotification *note) {
-        gDisplayAsleep = NO;
+        gDisplayAsleep = gDisplayAsleepPolled = NO;
         DIAG(@"display wake");
         noteTransition();
         backlightDidWake();
@@ -507,6 +519,7 @@ static void registerDisplayWakeNotification(NSNotificationCenter *center) {
     [center addObserverForName:NSWorkspaceScreensDidSleepNotification object:nil queue:NSOperationQueue.mainQueue
                    usingBlock:^(NSNotification *note) {
         gDisplayAsleep = YES;
+        gDisplayAsleepPolled = NO;
         noteTransition();
         DIAG(@"display sleep");
         endSession();
@@ -521,13 +534,14 @@ static void powerCallback(void *ref, io_service_t service, natural_t msg, void *
     if (msg == kIOMessageCanSystemSleep || msg == kIOMessageSystemWillSleep) {
         if (msg == kIOMessageSystemWillSleep) {
             gDisplayAsleep = YES;
+            gDisplayAsleepPolled = NO;
             noteTransition();
             endSession();
             setLevel(0, 0);
         }
         IOAllowPowerChange(gPMRoot, (long)arg);
     } else if (msg == kIOMessageSystemHasPoweredOn) {
-        gDisplayAsleep = NO;
+        gDisplayAsleep = gDisplayAsleepPolled = NO;
         noteTransition();
         backlightDidWake();
     }
@@ -701,7 +715,7 @@ static void start(void) {
         exit(1);
     }
 
-    gDisplayAsleep = displayIsAsleep();
+    gDisplayAsleep = gDisplayAsleepPolled = displayIsAsleep();
     gScreenLocked = screenIsLocked();
     loadSettings();
     gTimeout = [gClient idleDimTimeForKeyboard:gKbd];
